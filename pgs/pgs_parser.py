@@ -161,8 +161,8 @@ class PCSObject:
 	"""2 bytes: ID of the ODS segment that defines the image to be shown"""
 	window_id: int
 	"""1 byte: Id of the WDS segment to which the image is allocated in the PCS. Up to two images may be assigned to one window."""
-	# is_copped
-	# """1 byte: Force display of the cropped image object. false = 0x00, true = 0x40"""
+	# composition_flag
+	# """1 byte: Bit 0x80: object is cropped (crop data follows). Bit 0x40: forced subtitle. Bit 0x00: none."""
 	x: int
 	"""2 bytes: X offset from the top left pixel of the image on the screen."""
 	y: int
@@ -179,16 +179,16 @@ class PCSObject:
 	@staticmethod
 	def read(reader: pgs.PGSIO) -> 'PCSObject':
 		# read data
-		(object_id, window_id, is_cropped, x, y) = reader.unpack(PCS_OBJECT_LAYOUT)
-		# read crop info if crop requested
+		(object_id, window_id, composition_flag, x, y) = reader.unpack(PCS_OBJECT_LAYOUT)
+		# if the composition bit is set to crop (0x80), read the crop info that follows it
 		crop: PCSObjectCrop | None = None
-		if is_cropped == 0x40:
+		if composition_flag & 0x80:
 			crop = PCSObjectCrop.read(reader)
 		# return data
 		return PCSObject(window_id, object_id, x, y, crop)
 	
 	def write(self, writer: pgs.PGSIO):
-		crop_flag = self.crop is not None and 0x40 or 0x00
+		crop_flag = self.crop is not None and 0x80 or 0x00
 		writer.pack(PCS_OBJECT_LAYOUT, self.object_id, self.window_id, crop_flag, self.x, self.y)
 		if self.crop is not None:
 			self.crop.write(writer)
