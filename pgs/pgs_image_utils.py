@@ -1,7 +1,7 @@
 import numpy as np
 import pgs
 
-def segment_to_pil(pds) -> np.array:
+def segment_to_pil(pds) -> np.ndarray:
 	# pre-populate from 0 to 255
 	pil_palette = np.array([(0,0,0,0)] * 256, dtype=np.uint8)
 	# set values at the right indexs in case they are mixed up or something

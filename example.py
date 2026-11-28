@@ -37,7 +37,7 @@ OUT_DIR = path.join('.', 'out')
 class SubToFix():
 	input_index: int
 	original_stream_index: int
-	name: str
+	name: str | None
 	start: str
 	data: bytes
 	temp_path: str
@@ -70,8 +70,7 @@ def run_ffmpeg(*commands, pipe_in: bytes | None = None) -> bytes:
 		raise ValueError('not enough args for ffmpeg')
 	
 	cmd = [FFMPEG_PATH, '-v', 'warning', '-hide_banner', *commands]
-	kwargs = {'stdout': subprocess.PIPE}
-	ffmpeg: subprocess.CompletedProcess = subprocess.run(cmd, input=pipe_in, **kwargs)
+	ffmpeg: subprocess.CompletedProcess = subprocess.run(cmd, input=pipe_in, stdout=subprocess.PIPE)
 	if ffmpeg.returncode:
 		raise IOError('ffmpeg didn''t return a 0 return code.')
 
@@ -94,7 +93,7 @@ def run_mkvpropedit(*args):
 	cmd = [MKVPROPEDIT_PATH, *args]
 	p = subprocess.run(cmd, check=True)
 
-def fix_images(ds: PGSDisplaySet, ds_palette: np.ndarray[any]) -> PGSDisplaySet:
+def fix_images(ds: PGSDisplaySet, ds_palette: np.ndarray) -> PGSDisplaySet:
 	try:
 		for ods in ds.ods.values():
 			# get the image
@@ -111,7 +110,10 @@ def fix_images(ds: PGSDisplaySet, ds_palette: np.ndarray[any]) -> PGSDisplaySet:
 				# get ymax
 				ymax_cmd = ['-i',"-",'-vf','format=rgba,scale=out_range=full,signalstats,metadata=print:file=-','-f','null','-']
 				ffmpeg_metadata = run_ffmpeg(*ymax_cmd, pipe_in=img_file_bytes)
-				ymax = int(re.search(r'(?<=signalstats.YMAX=)[0-9]+(?=\s*(?:[\r\n]|\Z|$))',ffmpeg_metadata.decode())[0])
+				signalStats = re.search(r'(?<=signalstats.YMAX=)[0-9]+(?=\s*(?:[\r\n]|\Z|$))',ffmpeg_metadata.decode());
+				if signalStats is None:
+					raise Exception("Unable to identify signal stats form stream information!")
+				ymax = int(signalStats[0])
 
 				# pad, fix the color range and map luminance to alpha
 				# use -filter_complex because -vf shits the bed and makes the image red for some reason
@@ -180,8 +182,8 @@ def fix_images(ds: PGSDisplaySet, ds_palette: np.ndarray[any]) -> PGSDisplaySet:
 				img_data[img_data[:,:,3] <= 255//10,:] = 0
 
 				# trim the image
-				img_data = np.trim_zeros(img_data, 'fb', axis=0)
-				img_data = np.trim_zeros(img_data, 'fb', axis=1)
+				img_data = np.trim_zeros(img_data, 'fb', axis=0) # type: ignore pyright being stuipid, the arg exists
+				img_data = np.trim_zeros(img_data, 'fb', axis=1) # type: ignore pyright being stuipid, the arg exists
 			
 			
 			ods.w_diff = img_data.shape[1] - ods.width
@@ -206,6 +208,8 @@ def fix_palette(ds: PGSDisplaySet):
 		for ods in ds.ods.values():
 			# create the pallete thing for PIL and make the lookup table for the conversion
 			img_data = ods.decoded_data
+			if img_data is None:
+				raise Exception("ods data has not been decoded yet!")
 			temp_palette = np.unique(img_data.reshape(-1,4), axis=0)
 			for p in [(*p,) for p in temp_palette.tolist()]:
 				if p not in final_palette_lookup:
@@ -280,6 +284,8 @@ def fix_sub(sub_to_fix: SubToFix):
 				ods = ds.ods[obj.object_id]
 				w_diff = ods.w_diff
 				h_diff = ods.h_diff
+				if w_diff is None or h_diff is None:
+					raise Exception("ods data has not been decoded!")
 
 				obj.x = max(0, obj.x - (w_diff // 2))
 				obj.y = max(0, obj.y - (h_diff // 2))
@@ -355,7 +361,7 @@ def fix_file(original_file_path):
 				input_index = len(subs_to_fix) + 1,
 				original_stream_index = stream_index,
 				name = name,
-				start = 0,
+				start = '0',
 				data = sub_data,
 				temp_path = path.join('.', 'temp', f'{stream_index}.sup'),
 			)

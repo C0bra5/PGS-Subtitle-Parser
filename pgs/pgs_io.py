@@ -9,8 +9,8 @@ class PGSIO:
 	__length: int
 	__buffer: BytesIO
 
-	def __init__(self, initial_bytes:bytes|None = None, is_readonly:bool = False):
-		self.__length = len(initial_bytes) if initial_bytes else 0
+	def __init__(self, initial_bytes:bytes = b"", is_readonly:bool = False):
+		self.__length = len(initial_bytes)
 		self.__readonly = is_readonly
 		self.__buffer = BytesIO(initial_bytes= initial_bytes)
 		self.__buffer.seek(0)

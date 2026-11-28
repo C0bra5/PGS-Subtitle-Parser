@@ -71,11 +71,17 @@ class PGSSegment:
 		self.dts = dts
 
 	@staticmethod
-	def read(reader: pgs.PGSIO, context: 'PGSContext') -> 'PGSSegment':
+	def read(reader: pgs.PGSIO, context: 'PGSContext') -> 'PGSSegment|None':
 		packet_start = reader.tell()
 
 		# parse default components
 		(magic, pts, dts, segType, size) = reader.unpack(PGS_HEADER_LAYOUT)
+		magic:str
+		pts:int
+		dts:int
+		segType:int
+		size:int
+
 		# check magic value
 		if magic != PGS_MAGIC_VALUE:
 			raise pgs.PGSParserException(f'invalid packet header @ 0x{reader.tell() - 11:x}')
@@ -86,7 +92,7 @@ class PGSSegment:
 		
 		expected_end = reader.tell() + size
 		# parse the releavent segment type
-		ret = PGS_SEGMENT_TYPE_RESOLVER[segType].read(pts, dts, size, reader, context)
+		ret = PGS_SEGMENT_TYPE_RESOLVER[segType].read_segment(pts, dts, size, reader, context)
 		if reader.tell() != expected_end:
 			raise pgs.PGSParserException(f'read too much data for packet starting @ 0x{packet_start:x}. expected to read {size} but read {reader.tell() - packet_start}')
 		return ret
@@ -101,7 +107,7 @@ class PGSSegment:
 			writer.pack('H', 0)
 		else:
 			with pgs.PGSIO() as segment_writer:
-				self.write(segment_writer)
+				self.write_segment(segment_writer)
 				writer.pack('H', segment_writer.tell())
 				segment_writer.seek(0)
 				writer.write(segment_writer.read())
@@ -109,12 +115,8 @@ class PGSSegment:
 	@staticmethod
 	def get_segment_id() -> int:
 		raise pgs.PGSParserException('failed to encode because of missing segment id')
-
 	
-	def write(self, _):
-		raise pgs.PGSParserException('segment has no write function')
-	
-	def write(self, _):
+	def write_segment(self, writer: pgs.PGSIO) -> None:
 		raise pgs.PGSParserException('segment has no read function')
 
 
@@ -216,13 +218,13 @@ class PCSSegment(PGSSegment):
 	"""1 byte: Type of this composition. 0x00: Normal | 0x40: Acquisition Point | 0x80: Epoch Start"""
 	is_palette_only_update: bool
 	"""1 byte: Indicates if this PCS describes a Palette only Display Update. 0x00: False | 0x80: True"""
-	palette_id: PCSState
+	palette_id: int
 	"""1 byte: ID of the palette to be used in the Palette only Display Update."""
 	# count: int
 	#"""1 byte: Number of composition objects defined in this segment"""
 	objects: list[PCSObject]
 
-	def __init__(self, pts: int, dts: int, width: int, height: int, framerate: int, number: int, state: PCSState, is_update: int, palette_id: int, objects: list[PCSObject] | None = []):
+	def __init__(self, pts: int, dts: int, width: int, height: int, framerate: int, number: int, state: PCSState, is_update: bool, palette_id: int, objects: list[PCSObject] = []):
 		super().__init__(pts, dts)
 		self.width = width
 		self.height = height
@@ -234,7 +236,7 @@ class PCSSegment(PGSSegment):
 		self.objects = objects
 
 	@staticmethod
-	def read(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'PCSSegment':
+	def read_segment(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'PCSSegment':
 		# read basic info
 		(width, height, framerate, number, state_flag, palette_update_flag, palette_id, object_count) = reader.unpack(PCS_HEADER_LAYOUT)
 
@@ -258,7 +260,7 @@ class PCSSegment(PGSSegment):
 		# return parsed object
 		return PCSSegment(pts, dts, width, height, framerate, number, state, is_update, palette_id, objects)
 
-	def write(self, writer: pgs.PGSIO):
+	def write_segment(self, writer: pgs.PGSIO):
 		state_flag = int(self.state)
 		palette_update_flag = 0x00
 		if (self.is_palette_only_update):
@@ -312,7 +314,7 @@ class WDSSegment(PGSSegment):
 		self.windows = windows or []
 
 	@staticmethod
-	def read(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'WDSSegment':
+	def read_segment(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'WDSSegment':
 		# check size
 		if (size - 1) % 9 != 0:
 			raise pgs.PGSParserException(f'invalid WDS segment length {size} @ 0x{reader.tell() - 2:x}')
@@ -327,7 +329,7 @@ class WDSSegment(PGSSegment):
 		return WDSSegment(pts,dts, windows)
 	
 
-	def write(self, writer: pgs.PGSIO):
+	def write_segment(self, writer: pgs.PGSIO):
 		writer.pack(WDS_HEADER_LAYOUT, len(self.windows))
 		for window in self.windows:
 			window.write(writer)
@@ -381,7 +383,7 @@ class PDSSegment(PGSSegment):
 		self.palettes = palettes
 
 	@staticmethod
-	def read(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'PDSSegment':
+	def read_segment(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'PDSSegment':
 		# check if length is valid
 		palette_count = size // 5
 		if palette_count * 5 + 2 != size:
@@ -395,7 +397,7 @@ class PDSSegment(PGSSegment):
 		
 		return PDSSegment(pts, dts, id, version, palettes)
 
-	def write(self, writer: pgs.PGSIO):
+	def write_segment(self, writer: pgs.PGSIO):
 		writer.pack(PDS_HEADER_LAYOUT, self.id, self.version)
 		for palette in self.palettes:
 			palette.write(writer)
@@ -431,7 +433,7 @@ class ODSSegment(PGSSegment):
 	"""2 bytes: Width of the image."""
 	height: int
 	"""2 bytes:	Height of the image."""
-	rle_data: bytes | list[bytes]
+	rle_data: bytes
 	"""variable length:	This is the image data compressed using Run-length Encoding (RLE). The size of the data is defined in the DataLength field."""
 
 	remaining_rle_length: int
@@ -440,9 +442,9 @@ class ODSSegment(PGSSegment):
 	"""The max amount of data that can be stored in a subsequent ODS segment that appends to this one. should be 0xffff - 11 after passing is complete"""
 
 	# only used if you are planning on doing modifications to the ODS and therefore need to update palettes for new display segments and
-	decoded_data: np.ndarray
-	w_diff: int
-	h_diff: int
+	decoded_data: np.ndarray | None
+	w_diff: int | None
+	h_diff: int | None
 
 	def __init__(self, pts: int, dts: int, id: int, version: int, position_flag: ODSPositionFlag, width: int, height: int, data: bytes, remaining_rle_length: int = 0):
 		super().__init__(pts, dts)
@@ -459,10 +461,13 @@ class ODSSegment(PGSSegment):
 		self.h_diff = None
 
 	@staticmethod
-	def read(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'PCSSegment':
+	def read_segment(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'ODSSegment|None':
 		segment_start_pos = reader.tell()
 		# read the header
 		(id, version, position_flag) = reader.unpack(ODS_HEADER_LAYOUT)
+		id: int
+		version: int
+		position_flag: int
 		position_flag = ODSPositionFlag(position_flag)
 		
 		# append to existing if it's not a first
@@ -522,6 +527,8 @@ class ODSSegment(PGSSegment):
 			
 			# parse width and height
 			(width, height) = reader.unpack('HH')
+			width: int
+			height: int
 			if width == 0 or height == 0:
 				raise pgs.PGSParserException(f"ODS segment @ 0x{segment_start_pos:x} has a size of 0 pixels ({width} x {height}).") 
 
@@ -611,8 +618,9 @@ class ENDSegment(PGSSegment):
 	
 	def __init__(self, pts, dts):
 		super().__init__(pts, dts)
-		
-	def read(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'ENDSegment':
+
+	@staticmethod
+	def read_segment(pts: int, dts: int, size: int, reader: pgs.PGSIO, context: 'PGSContext') -> 'ENDSegment':
 		# the end segment should always have a length of 0
 		if (size != 0):
 			raise pgs.PGSParserException(f"END segment at 0x{reader.tell() - PGS_HEADER_LENGTH:x}")
@@ -620,7 +628,7 @@ class ENDSegment(PGSSegment):
 		# return the parsed segment
 		return ENDSegment(pts, dts)
 	
-	def write(self, _):
+	def write_segment(self, writer: pgs.PGSIO):
 		pass
 		
 	@staticmethod
@@ -628,8 +636,7 @@ class ENDSegment(PGSSegment):
 		return 0x80
 
 
-
-PGS_SEGMENT_TYPE_RESOLVER: dict[int, PDSSegment|ODSSegment|PCSSegment|WDSSegment|ENDSegment] = {
+PGS_SEGMENT_TYPE_RESOLVER: dict[int, type[PDSSegment|ODSSegment|PCSSegment|WDSSegment|ENDSegment]] = {
 	PDSSegment.get_segment_id(): PDSSegment,
 	ODSSegment.get_segment_id(): ODSSegment,
 	PCSSegment.get_segment_id(): PCSSegment,
@@ -723,7 +730,7 @@ class PGSFile:
 			return writer.read()
 		
 class PGSContext:
-	pcs: PCSSegment
+	pcs: PCSSegment|None
 	images: dict[int, ODSSegment]
 	palettes: dict[int, PDSSegment]
 	windows: dict[int, WDSWindow]

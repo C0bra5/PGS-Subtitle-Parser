@@ -6,7 +6,6 @@ from ffprobe import FFProbe
 from pathlib import Path
 
 def uniquify_file_name(out_path: str) -> str:
-	out_path
 	if os.path.exists(out_path):
 		(path_and_name, ext) = os.path.splitext(out_path)
 		i = 0
@@ -16,26 +15,25 @@ def uniquify_file_name(out_path: str) -> str:
 				break
 	return out_path
 
-def check_if_ffmpeg_exists(ffmpeg_path):
+def check_if_ffmpeg_exists(ffmpeg_path:str):
 	global check_if_ffmpeg_exists
 	try:
 		subprocess.run([ffmpeg_path, "-h"], check=True, capture_output=True)
 		# dirty but functional
-		check_if_ffmpeg_exists = lambda a: True
+		check_if_ffmpeg_exists = lambda ffmpeg_path: None
 	except subprocess.CalledProcessError:
 		raise IOError("FFmpeg didn't have a 0 return code.")
 	except FileNotFoundError:
 		raise IOError('FFmpeg not found.')
 
-def run_ffmpeg(ffmpeg_path: str, *commands, pipe_in: bytes | None = None) -> bytes:
+def run_ffmpeg(ffmpeg_path: str, *commands: str, pipe_in: bytes | None = None) -> bytes:
 	check_if_ffmpeg_exists(ffmpeg_path)
 	# personal safety since ffmpeg is gonna need at least 3 arguments: "-i" "in_file" "output_file"
 	if len(commands) < 3:
 		raise ValueError('not enough args for ffmpeg')
 	
-	cmd = [ffmpeg_path, '-v', 'warning', '-hide_banner', *commands]
-	kwargs = {'stdout': subprocess.PIPE}
-	ffmpeg: subprocess.CompletedProcess = subprocess.run(cmd, input=pipe_in, **kwargs)
+	cmd:list[str] = [ffmpeg_path, '-v', 'warning', '-hide_banner', *commands]
+	ffmpeg: subprocess.CompletedProcess = subprocess.run(cmd, input=pipe_in, stdout=subprocess.PIPE)
 	if ffmpeg.returncode:
 		raise IOError('ffmpeg didn''t return a 0 return code.')
 
@@ -117,7 +115,7 @@ if __name__ == '__main__':
 	# check if input file exists
 	input_file = args['input_file']
 	if not Path(input_file).is_file():
-		raise IOError(f'file not found: {input_file}')
+		raise ValueError(f'file not found: {input_file}')
 	
 	what_to_dump = args['what_to_dump']
 
@@ -141,14 +139,14 @@ if __name__ == '__main__':
 	if ffmpeg_path is None:
 		ffmpeg_path = 'ffmpeg'
 	elif not Path(ffmpeg_path).is_file():
-		raise IOError('ffmpeg path was set but the fine in question could not be found.')
+		raise ValueError('ffmpeg path was set but the file does not exist!')
 	
 	# check ffprobe path
 	ffprobe_path = args['ffprobe']
 	if ffprobe_path is None:
 		ffprobe_path = 'ffprobe'
 	elif not Path(ffprobe_path).is_file():
-		raise IOError('ffprobe path was set but the fine in question could not be found.')
+		raise ValueError('ffprobe path was set but the file does not exist!')
 
 
 	# get workin'

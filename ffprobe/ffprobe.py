@@ -11,7 +11,7 @@ def check_if_ffprobe_exists():
 	try:
 		subprocess.run(["ffprobe", "-h"], check=True, capture_output=True)
 		# dirty but functional
-		check_if_ffprobe_exists = lambda: True
+		check_if_ffprobe_exists = lambda: None
 	except subprocess.CalledProcessError:
 		raise IOError("FFProbe didn't have a 0 return code.")
 	except FileNotFoundError:
