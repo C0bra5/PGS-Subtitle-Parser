@@ -161,17 +161,19 @@ class PCSObject:
 	"""2 bytes: ID of the ODS segment that defines the image to be shown"""
 	window_id: int
 	"""1 byte: Id of the WDS segment to which the image is allocated in the PCS. Up to two images may be assigned to one window."""
-	# is_copped
-	# """1 byte: Force display of the cropped image object. false = 0x00, true = 0x40"""
+	# composition_flag: int
+	# """1 byte: Flags to affect how the object is displayed. forced = 0x40, cropped = 0x80"""
+	is_forced: bool
 	x: int
 	"""2 bytes: X offset from the top left pixel of the image on the screen."""
 	y: int
 	"""2 bytes: Y offset from the top left pixel of the image on the screen."""
 	crop: PCSObjectCrop | None
 
-	def __init__(self, window_id: int, object_id: int, x: int, y: int, crop: PCSObjectCrop | None = None):
+	def __init__(self, window_id: int, object_id: int, is_forced:bool, x: int, y: int, crop: PCSObjectCrop | None = None):
 		self.window_id = window_id
 		self.object_id = object_id
+		self.is_forced = is_forced
 		self.x = x
 		self.y = y
 		self.crop = crop
@@ -179,17 +181,24 @@ class PCSObject:
 	@staticmethod
 	def read(reader: pgs.PGSIO) -> 'PCSObject':
 		# read data
-		(object_id, window_id, is_cropped, x, y) = reader.unpack(PCS_OBJECT_LAYOUT)
-		# read crop info if crop requested
+		(object_id, window_id, composition_flag, x, y) = reader.unpack(PCS_OBJECT_LAYOUT)
+		# check if the composition is forced
+		is_forced = composition_flag & 0x40 != 0
+		# read crop info if crop composition flag is shown
 		crop: PCSObjectCrop | None = None
-		if is_cropped == 0x40:
+		if composition_flag & 0x80 != 0:
 			crop = PCSObjectCrop.read(reader)
 		# return data
-		return PCSObject(window_id, object_id, x, y, crop)
+		return PCSObject(window_id, object_id, is_forced, x, y, crop)
 	
 	def write(self, writer: pgs.PGSIO):
-		crop_flag = self.crop is not None and 0x40 or 0x00
-		writer.pack(PCS_OBJECT_LAYOUT, self.object_id, self.window_id, crop_flag, self.x, self.y)
+		# create composition flag
+		self.composition_flag = 0x00
+		if self.is_forced: self.composition_flag |= 0x40
+		if self.crop is not None: self.composition_flag |= 0x80
+		# write header
+		writer.pack(PCS_OBJECT_LAYOUT, self.object_id, self.window_id, self.composition_flag, self.x, self.y)
+		# write crop info if present
 		if self.crop is not None:
 			self.crop.write(writer)
 
