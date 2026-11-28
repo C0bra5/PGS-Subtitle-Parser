@@ -248,7 +248,7 @@ class PCSSegment(PGSSegment):
 		except ValueError:
 			raise pgs.PGSParserException('unknown composition flag 0x{state_flag:02x}')
 
-		is_update = palette_update_flag == 0x40
+		is_update = palette_update_flag & 0x80 != 0x00
 
 		# read objects
 		objects: list[PCSObject] = []
@@ -262,7 +262,7 @@ class PCSSegment(PGSSegment):
 		state_flag = int(self.state)
 		palette_update_flag = 0x00
 		if (self.is_palette_only_update):
-			palette_update_flag = 0x40
+			palette_update_flag |= 0x80
 
 		writer.pack(PCS_HEADER_LAYOUT, self.width, self.height, self.framerate, self.number, state_flag, palette_update_flag, self.palette_id, len(self.objects))
 		
